@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extractor de Color Dominante - Productos</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header>
+        <h1>Extractor de Color Dominante</h1>
+        <p class="subtitle">Análisis de color de productos con fondo oscuro</p>
+    </header>
+
+    <section class="controls">
+        <div class="control-group">
+            <label class="btn-folder">
+                <span id="folderBtnText">Seleccionar carpeta de imágenes</span>
+                <input type="file" id="folderInput" webkitdirectory directory multiple accept="image/*">
+            </label>
+            <button id="btnClearCache" class="btn-clear hidden" title="Limpiar datos guardados">Limpiar caché</button>
+            <span id="folderStatus" class="status-text">Ninguna carpeta seleccionada</span>
+        </div>
+        <div class="control-group slider-group">
+            <label for="darkenSlider">Oscurecimiento:</label>
+            <input type="range" id="darkenSlider" min="0" max="100" value="40">
+            <span id="darkenValue" class="slider-value">40%</span>
+        </div>
+        <div class="control-group slider-group">
+            <label for="whiteThreshold">Umbral blanco:</label>
+            <input type="range" id="whiteThreshold" min="180" max="255" value="230">
+            <span id="thresholdValue" class="slider-value">230</span>
+        </div>
+        <div class="control-group slider-group">
+            <label for="darkThreshold">Umbral oscuro:</label>
+            <input type="range" id="darkThreshold" min="0" max="80" value="20">
+            <span id="darkThresholdValue" class="slider-value">20</span>
+        </div>
+        <div class="control-group slider-group">
+            <label for="kClusters">Clusters K-means:</label>
+            <input type="range" id="kClusters" min="3" max="10" value="5">
+            <span id="kClustersValue" class="slider-value">5</span>
+        </div>
+        <div class="control-group">
+            <button id="btnDownloadAll" class="btn-download-all disabled" disabled>Descargar fondos vivos (todos los SKU)</button>
+        </div>
+    </section>
+
+    <section id="darkDetectionPanel" class="dark-panel hidden">
+        <div class="dark-panel-header">
+            <h2>Tonos muy oscuros detectados</h2>
+            <span id="darkPanelCount" class="dark-panel-count">0</span>
+        </div>
+        <p class="dark-panel-info">Estos SKU tienen un color vivo que tras oscurecer resulta casi negro. Se aclara automáticamente al umbral objetivo de luminancia 80/255.</p>
+        <div id="darkPanelList" class="dark-panel-list"></div>
+    </section>
+
+    <section id="loadingSection" class="loading hidden">
+        <div class="spinner"></div>
+        <p>Procesando imágenes...</p>
+        <p id="loadingDetail" class="loading-detail"></p>
+    </section>
+
+    <section id="productsGrid" class="products-grid"></section>
+
+    <div id="modalOverlay" class="modal-overlay hidden">
+        <div class="modal-content">
+            <button id="modalClose" class="modal-close">&times;</button>
+            <div class="modal-body">
+                <div class="modal-image-container">
+                    <img id="modalImage" class="modal-image" src="" alt="">
+                    <span id="modalResolution" class="modal-resolution"></span>
+                </div>
+                <div class="modal-info">
+                    <h2 id="modalProductName" class="modal-product-name"></h2>
+                    <p id="modalFilename" class="modal-filename"></p>
+                    <div class="modal-color-section">
+                        <h3>Color vivo del SKU</h3>
+                        <div class="modal-vivid-color">
+                            <div id="modalVividSwatch" class="swatch-vivid"></div>
+                            <span id="modalVividHex" class="hex-vivid"></span>
+                        </div>
+                    </div>
+                    <div class="modal-bg-section">
+                        <h3>Fondos 1024x1024</h3>
+                        <div class="modal-bg-row">
+                            <div class="modal-bg-item">
+                                <div class="bg-preview-modal" id="modalBgNormal">
+                                    <span>Fondo normal</span>
+                                </div>
+                                <button class="btn-download" id="btnDownloadNormal">Descargar PNG</button>
+                            </div>
+                            <div class="modal-bg-item">
+                                <div class="bg-preview-modal" id="modalBgDark">
+                                    <span>Fondo oscurecido</span>
+                                </div>
+                                <button class="btn-download" id="btnDownloadDark">Descargar PNG</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="hiddenCanvas" style="display:none;"></canvas>
+
+    <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+imagenes-prueba/
+colores-vivos/
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
