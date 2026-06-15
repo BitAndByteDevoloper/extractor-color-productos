@@ -20,6 +20,13 @@ const darkDetectionPanel = document.getElementById('darkDetectionPanel');
 const darkPanelCount = document.getElementById('darkPanelCount');
 const darkPanelList = document.getElementById('darkPanelList');
 
+const statsPanel = document.getElementById('statsPanel');
+const statFolders = document.getElementById('statFolders');
+const statTotal = document.getElementById('statTotal');
+const statPlaceholders = document.getElementById('statPlaceholders');
+const statNoBg = document.getElementById('statNoBg');
+const statValid = document.getElementById('statValid');
+
 const modalOverlay = document.getElementById('modalOverlay');
 const modalClose = document.getElementById('modalClose');
 const modalImage = document.getElementById('modalImage');
@@ -37,9 +44,231 @@ let allProductData = [];
 let currentBgNormal = null;
 let currentBgDark = null;
 
+const WHITE_BG_THRESHOLD = 240;
+const PATCH_SIZE = 10;
+const PHASH_THRESHOLD = 8;
+const PLACEHOLDER_REFS = [
+    'icono-bit-and-byte.png',
+    'place-holder-ct.jpg'
+];
+let placeholderHashes = []; // BigInt dHash64 de cada referencia
+let lastStats = { folders: 0, total: 0, placeholders: 0, noBg: 0, valid: 0 };
+
+// dHash 8x8 (64 bits) - algoritmo de deteccion-placeholder
+function computeDHash64(img) {
+    const hashSize = 8;
+    const w = hashSize + 1;
+    const h = hashSize;
+    hiddenCanvas.width = w;
+    hiddenCanvas.height = h;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+
+    // Convertir a escala de grises
+    const gray = new Array(h);
+    for (let y = 0; y < h; y++) {
+        const row = new Array(w);
+        for (let x = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            row[x] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+        gray[y] = row;
+    }
+
+    // Comparar pixel[i] con pixel[i+1] en cada fila
+    // Si pixel[i+1] > pixel[i] -> bit 1
+    let hash = 0n;
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < hashSize; x++) {
+            hash = (hash << 1n) | (gray[y][x + 1] > gray[y][x] ? 1n : 0n);
+        }
+    }
+    return hash;
+}
+
+function hammingDistance64(a, b) {
+    let x = a ^ b;
+    let count = 0;
+    while (x !== 0n) {
+        count += Number(x & 1n);
+        x >>= 1n;
+    }
+    return count;
+}
+
+function loadImageFromUrl(url) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = url;
+    });
+}
+
+async function loadPlaceholderHashes() {
+    if (placeholderHashes.length > 0) return;
+    const hashes = [];
+    for (const refName of PLACEHOLDER_REFS) {
+        try {
+            const url = `${refName}`;
+            const img = await loadImageFromUrl(url);
+            const hash = computeDHash64(img);
+            hashes.push(hash);
+            console.log(`[Placeholder] ${refName} hash: 0x${hash.toString(16).padStart(16, '0')}`);
+        } catch (err) {
+            console.warn(`No se pudo cargar referencia ${refName}:`, err);
+        }
+    }
+    placeholderHashes = hashes;
+}
+
+async function isPlaceholder(file) {
+    if (placeholderHashes.length === 0) {
+        await loadPlaceholderHashes();
+    }
+    if (placeholderHashes.length === 0) {
+        return PLACEHOLDER_REFS.includes(file.name);
+    }
+    return new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const hash = computeDHash64(img);
+                let minDist = Infinity;
+                for (const refHash of placeholderHashes) {
+                    const d = hammingDistance64(hash, refHash);
+                    if (d < minDist) minDist = d;
+                }
+                URL.revokeObjectURL(url);
+                resolve(minDist <= PHASH_THRESHOLD);
+            } catch (err) {
+                URL.revokeObjectURL(url);
+                resolve(PLACEHOLDER_REFS.includes(file.name));
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            resolve(PLACEHOLDER_REFS.includes(file.name));
+        };
+        img.src = url;
+    });
+}
+
+function tieneFondoBlanco(file) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            const w = Math.min(img.width, 200);
+            const h = Math.min(img.height, 200);
+            hiddenCanvas.width = w;
+            hiddenCanvas.height = h;
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const patchSize = PATCH_SIZE;
+            if (w < patchSize * 2 || h < patchSize * 2) {
+                URL.revokeObjectURL(img.src);
+                resolve(false);
+                return;
+            }
+
+            const corners = [
+                { x: 0, y: 0 },
+                { x: w - patchSize, y: 0 },
+                { x: 0, y: h - patchSize },
+                { x: w - patchSize, y: h - patchSize }
+            ];
+
+            for (const corner of corners) {
+                const patch = ctx.getImageData(corner.x, corner.y, patchSize, patchSize);
+                let sum = 0;
+                const pxCount = patch.data.length / 4;
+                for (let i = 0; i < patch.data.length; i += 4) {
+                    sum += 0.299 * patch.data[i] + 0.587 * patch.data[i + 1] + 0.114 * patch.data[i + 2];
+                }
+                const mean = sum / pxCount;
+                if (mean < WHITE_BG_THRESHOLD) {
+                    URL.revokeObjectURL(img.src);
+                    resolve(false);
+                    return;
+                }
+            }
+
+            URL.revokeObjectURL(img.src);
+            resolve(true);
+        };
+        img.onerror = () => resolve(false);
+        img.src = URL.createObjectURL(file);
+    });
+}
+
+// =====================================================
+// Persistencia JSON por SKU: colores de cada imagen
+// =====================================================
+const SKU_COLORS_KEY = 'skuColorsDB';
+
+function loadSkuColorsDB() {
+    try {
+        const raw = localStorage.getItem(SKU_COLORS_KEY);
+        return raw ? JSON.parse(raw) : {};
+    } catch (err) {
+        console.warn('Error leyendo JSON de SKUs:', err);
+        return {};
+    }
+}
+
+function saveSkuColorsDB(db) {
+    try {
+        localStorage.setItem(SKU_COLORS_KEY, JSON.stringify(db));
+    } catch (err) {
+        console.warn('Error guardando JSON de SKUs:', err);
+    }
+}
+
+function getSavedImageColor(sku, filename) {
+    const db = loadSkuColorsDB();
+    if (db[sku] && db[sku][filename]) {
+        return db[sku][filename];
+    }
+    return null;
+}
+
+function saveImageColor(sku, filename, data) {
+    const db = loadSkuColorsDB();
+    if (!db[sku]) db[sku] = {};
+    db[sku][filename] = {
+        color: data.color,
+        clusters: data.clusters,
+        selectedClusterIndex: data.selectedClusterIndex,
+        savedAt: new Date().toISOString()
+    };
+    saveSkuColorsDB(db);
+}
+
+function getSavedSku(sku) {
+    const db = loadSkuColorsDB();
+    return db[sku] || null;
+}
+
+function getSavedFilenames(sku) {
+    const saved = getSavedSku(sku);
+    return saved ? new Set(Object.keys(saved)) : new Set();
+}
+
+function clearSkuColorsDB() {
+    try {
+        localStorage.removeItem(SKU_COLORS_KEY);
+    } catch (err) {
+        console.warn('Error limpiando JSON de SKUs:', err);
+    }
+}
+
 const DB_NAME = 'ColorExtractorDB';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'images';
+const HANDLES_STORE_NAME = 'folderHandles';
 
 function openDB() {
     return new Promise((resolve, reject) => {
@@ -48,6 +277,9 @@ function openDB() {
             const db = e.target.result;
             if (!db.objectStoreNames.contains(STORE_NAME)) {
                 db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+            }
+            if (!db.objectStoreNames.contains(HANDLES_STORE_NAME)) {
+                db.createObjectStore(HANDLES_STORE_NAME, { keyPath: 'key' });
             }
         };
         req.onsuccess = (e) => resolve(e.target.result);
@@ -111,13 +343,58 @@ async function loadFilesFromDB() {
 
 async function clearDB() {
     const db = await openDB();
-    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const tx = db.transaction([STORE_NAME, HANDLES_STORE_NAME], 'readwrite');
     tx.objectStore(STORE_NAME).clear();
+    tx.objectStore(HANDLES_STORE_NAME).clear();
     return new Promise((resolve) => { tx.oncomplete = resolve; });
+}
+
+// =====================================================
+// Persistencia de FileSystemDirectoryHandle
+// =====================================================
+async function saveFolderHandle(key, handle) {
+    const db = await openDB();
+    const tx = db.transaction(HANDLES_STORE_NAME, 'readwrite');
+    tx.objectStore(HANDLES_STORE_NAME).put({ key, handle, savedAt: Date.now() });
+    return new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+async function getFolderHandle(key) {
+    const db = await openDB();
+    const tx = db.transaction(HANDLES_STORE_NAME, 'readonly');
+    const req = tx.objectStore(HANDLES_STORE_NAME).get(key);
+    return new Promise((resolve) => {
+        req.onsuccess = () => resolve(req.result?.handle || null);
+        req.onerror = () => resolve(null);
+    });
+}
+
+async function verifyAndRestoreHandle(key, statusEl) {
+    const handle = await getFolderHandle(key);
+    if (!handle) return null;
+    try {
+        // Pedir permiso al navegador para usar el handle
+        const perm = await handle.queryPermission({ mode: 'readwrite' });
+        if (perm === 'granted') {
+            return handle;
+        }
+        const requested = await handle.requestPermission({ mode: 'readwrite' });
+        if (requested === 'granted') {
+            return handle;
+        }
+        return null;
+    } catch (err) {
+        console.warn(`No se pudo restaurar ${key}:`, err);
+        return null;
+    }
 }
 
 btnClearCache.addEventListener('click', async () => {
     await clearDB();
+    clearSkuColorsDB();
     allProductData = [];
     productsGrid.innerHTML = '';
     btnDownloadAll.classList.add('disabled');
@@ -125,6 +402,8 @@ btnClearCache.addEventListener('click', async () => {
     folderBtnText.textContent = 'Seleccionar carpeta de imágenes';
     folderStatus.textContent = 'Caché limpiado. Selecciona una carpeta.';
     btnClearCache.classList.add('hidden');
+    lastStats = { folders: 0, total: 0, placeholders: 0, noBg: 0, valid: 0 };
+    updateStatsPanel();
     updateDarkPanel();
 });
 
@@ -169,14 +448,41 @@ kClusters.addEventListener('change', async () => {
 });
 
 folderInput.addEventListener('change', async (e) => {
-    const files = Array.from(e.target.files).filter(f =>
+    const allFiles = Array.from(e.target.files).filter(f =>
         /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name)
     );
 
-    if (files.length === 0) {
+    if (allFiles.length === 0) {
         folderStatus.textContent = 'No se encontraron imágenes';
         return;
     }
+
+    // Contar carpetas y placeholders antes de filtrar
+    const folderSet = new Set();
+    for (const f of allFiles) {
+        const parts = f.webkitRelativePath.split('/');
+        const folderName = parts.length > 2 ? parts[1] : parts[0];
+        folderSet.add(folderName);
+    }
+
+    // Pre-cargar hashes de placeholders de referencia
+    await loadPlaceholderHashes();
+
+    // Detectar placeholders por dHash (con conteo de progreso)
+    loadingSection.classList.remove('hidden');
+    loadingDetail.textContent = `Detectando placeholders (0/${allFiles.length})...`;
+    const placeholderFlags = [];
+    for (let i = 0; i < allFiles.length; i++) {
+        const isPh = await isPlaceholder(allFiles[i]);
+        placeholderFlags.push(isPh);
+        if (i % 5 === 0 || i === allFiles.length - 1) {
+            loadingDetail.textContent = `Detectando placeholders (${i + 1}/${allFiles.length})...`;
+        }
+    }
+    loadingSection.classList.add('hidden');
+
+    const placeholderCount = placeholderFlags.filter(x => x).length;
+    const files = allFiles.filter((_, idx) => !placeholderFlags[idx]);
 
     try {
         await saveFilesToDB(files);
@@ -184,10 +490,13 @@ folderInput.addEventListener('change', async (e) => {
         console.warn('No se pudo guardar en IndexedDB:', err);
     }
 
-    await processFiles(files);
+    await processFiles(files, {
+        folders: folderSet.size,
+        placeholders: placeholderCount
+    });
 });
 
-async function processFiles(files) {
+async function processFiles(files, inputStats = null) {
     const relativePaths = files.map(f => f.webkitRelativePath);
     const folderMap = {};
 
@@ -211,9 +520,14 @@ async function processFiles(files) {
     const kValue = parseInt(kClusters.value);
     const entries = Object.entries(folderMap);
 
+    // Stats acumuladas
+    let noBgCount = 0;
+    let validCount = 0;
+    const skippedFiles = [];
+
     for (let i = 0; i < entries.length; i++) {
         const [folderName, folderFiles] = entries[i];
-        loadingDetail.textContent = `Procesando ${folderName} (${i + 1}/${entries.length})...`;
+        loadingDetail.textContent = `Verificando ${folderName} (${i + 1}/${entries.length})...`;
 
         const productData = {
             name: folderName,
@@ -223,9 +537,41 @@ async function processFiles(files) {
 
         for (const file of folderFiles) {
             try {
+                // 1) Verificar si ya hay color guardado para este archivo
+                const saved = getSavedImageColor(folderName, file.name);
+                if (saved && saved.color) {
+                    productData.images.push({
+                        filename: file.name,
+                        file: file,
+                        originalColor: saved.color,
+                        clusters: saved.clusters || [],
+                        selectedClusterIndex: saved.selectedClusterIndex || 0,
+                        url: URL.createObjectURL(file)
+                    });
+                    validCount++;
+                    continue;
+                }
+
+                // 2) Si no hay color guardado, verificar fondo blanco
+                const hasWhiteBg = await tieneFondoBlanco(file);
+                if (!hasWhiteBg) {
+                    noBgCount++;
+                    skippedFiles.push(file.name);
+                    continue;
+                }
+
+                // 3) Si tiene fondo blanco, hacer clustering
                 const clusters = await extractImageClusters(file, threshold, kValue);
                 const bestCluster = selectBestClusterFromImage(clusters);
                 const colorData = bestCluster ? bestCluster.color : { r: 128, g: 128, b: 128 };
+
+                // 4) Guardar el resultado en el JSON persistente
+                saveImageColor(folderName, file.name, {
+                    color: colorData,
+                    clusters: clusters,
+                    selectedClusterIndex: bestCluster ? clusters.indexOf(bestCluster) : 0
+                });
+
                 productData.images.push({
                     filename: file.name,
                     file: file,
@@ -234,6 +580,7 @@ async function processFiles(files) {
                     selectedClusterIndex: bestCluster ? clusters.indexOf(bestCluster) : 0,
                     url: URL.createObjectURL(file)
                 });
+                validCount++;
             } catch (err) {
                 console.warn(`Error procesando ${file.name}:`, err);
             }
@@ -245,12 +592,35 @@ async function processFiles(files) {
         }
     }
 
+    // Actualizar panel de estadísticas
+    lastStats = {
+        folders: inputStats ? inputStats.folders : folderCount,
+        total: files.length + (inputStats ? inputStats.placeholders : 0),
+        placeholders: inputStats ? inputStats.placeholders : 0,
+        noBg: noBgCount,
+        valid: validCount
+    };
+    updateStatsPanel();
+
     loadingSection.classList.add('hidden');
     renderProducts();
     updateDarkPanel();
     btnDownloadAll.classList.remove('disabled');
     btnDownloadAll.disabled = false;
     btnClearCache.classList.remove('hidden');
+}
+
+function updateStatsPanel() {
+    if (lastStats.total === 0) {
+        statsPanel.classList.add('hidden');
+        return;
+    }
+    statsPanel.classList.remove('hidden');
+    statFolders.textContent = lastStats.folders;
+    statTotal.textContent = lastStats.total;
+    statPlaceholders.textContent = lastStats.placeholders;
+    statNoBg.textContent = lastStats.noBg;
+    statValid.textContent = lastStats.valid;
 }
 
 function extractImageClusters(file, whiteThreshold, kValue) {
@@ -977,9 +1347,701 @@ btnDownloadAll.addEventListener('click', async () => {
         const files = await loadFilesFromDB();
         if (files.length > 0) {
             folderStatus.textContent = 'Cargando datos guardados...';
-            await processFiles(files);
+            const folderSet = new Set();
+            for (const f of files) {
+                const parts = f.webkitRelativePath.split('/');
+                const folderName = parts.length > 2 ? parts[1] : parts[0];
+                folderSet.add(folderName);
+            }
+            await processFiles(files, { folders: folderSet.size, placeholders: 0 });
         }
     } catch (err) {
         console.warn('No se pudieron cargar datos guardados:', err);
     }
+
+    // Intentar restaurar las rutas de carpetas guardadas en background
+    // (no bloquea la app; si requiere permiso, lo pedirá cuando el usuario entre al modo composición)
+    try {
+        const reg = await getFolderHandle('reg');
+        const bg = await getFolderHandle('bg');
+        const out = await getFolderHandle('out');
+        if (reg || bg || out) {
+            regFolderStatus.textContent = reg ? reg.name + ' (pendiente permiso)' : 'No seleccionada';
+            bgFolderStatus.textContent = bg ? bg.name + ' (pendiente permiso)' : 'No seleccionada';
+            outFolderStatus.textContent = out ? out.name + ' (pendiente permiso)' : 'No seleccionada';
+        }
+    } catch (err) {
+        // Silenciar
+    }
 })();
+
+// =====================================================
+// MODO COMPOSICIÓN
+// =====================================================
+const COMFY_WORKFLOW_FILES = [
+    'Colocar Imagen Producto a Fondo.json',
+    'Colocar Imagen a Fondo Simple P1.json'
+];
+let comfyWorkflowTemplate = null;
+
+function isPromptWorkflowFormat(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    const nodes = Object.values(obj);
+    if (nodes.length === 0) return false;
+    let validNodes = 0;
+    for (const node of nodes) {
+        if (node && typeof node === 'object' && typeof node.class_type === 'string' && node.inputs && typeof node.inputs === 'object') {
+            validNodes++;
+        }
+    }
+    return validNodes > 0;
+}
+
+function extractPromptWorkflow(workflowJson) {
+    if (workflowJson && isPromptWorkflowFormat(workflowJson.prompt)) {
+        return workflowJson.prompt;
+    }
+    if (isPromptWorkflowFormat(workflowJson)) {
+        return workflowJson;
+    }
+    return null;
+}
+
+async function loadComfyWorkflow() {
+    if (comfyWorkflowTemplate) return comfyWorkflowTemplate;
+    let lastError = null;
+
+    for (const workflowFile of COMFY_WORKFLOW_FILES) {
+        try {
+            const res = await fetch(encodeURI(workflowFile));
+            if (!res.ok) throw new Error(`No se pudo cargar ${workflowFile}: ${res.status}`);
+            const wf = await res.json();
+            const promptWorkflow = extractPromptWorkflow(wf);
+            if (!promptWorkflow) {
+                throw new Error(`Formato no compatible para API /prompt en ${workflowFile}`);
+            }
+            comfyWorkflowTemplate = promptWorkflow;
+            console.log(`Workflow cargado (${workflowFile}). Nodos:`, Object.keys(comfyWorkflowTemplate).length);
+            return comfyWorkflowTemplate;
+        } catch (err) {
+            lastError = err;
+            console.warn(`No se pudo usar ${workflowFile}:`, err);
+        }
+    }
+
+    console.error('Error cargando workflow:', lastError);
+    throw lastError || new Error('No se pudo cargar ningún workflow compatible');
+}
+
+const modeClusteringBtn = document.getElementById('modeClustering');
+const modeCompositionBtn = document.getElementById('modeComposition');
+const compositionSection = document.getElementById('compositionSection');
+const productsGridSection = document.getElementById('productsGrid');
+const controlsSection = document.querySelector('.controls');
+const statsPanelSection = document.getElementById('statsPanel');
+const darkPanelSection = document.getElementById('darkDetectionPanel');
+const loadingSectionEl = document.getElementById('loadingSection');
+const headerControlsBlock = document.getElementById('headerControlsBlock');
+
+const regFolderText = document.getElementById('regFolderText');
+const outFolderText = document.getElementById('outFolderText');
+const bgFolderText = document.getElementById('bgFolderText');
+const regFolderStatus = document.getElementById('regFolderStatus');
+const outFolderStatus = document.getElementById('outFolderStatus');
+const bgFolderStatus = document.getElementById('bgFolderStatus');
+const comfyUrlInput = document.getElementById('comfyUrl');
+const btnCheckComfyUI = document.getElementById('btnCheckComfyUI');
+const comfyStatus = document.getElementById('comfyStatus');
+const btnProcessNext = document.getElementById('btnProcessNext');
+const btnProcessAll = document.getElementById('btnProcessAll');
+const btnStopProcess = document.getElementById('btnStopProcess');
+const progressPanel = document.getElementById('progressPanel');
+const progressBarFill = document.getElementById('progressBarFill');
+const progressText = document.getElementById('progressText');
+const progressCurrentSku = document.getElementById('progressCurrentSku');
+const progressCurrentImage = document.getElementById('progressCurrentImage');
+const compositionGallery = document.getElementById('compositionGallery');
+
+let regFolderHandle = null;
+let outFolderHandle = null;
+let bgFolderHandle = null;
+let bgFileCache = {}; // sku -> { oscurecido: File, vivo: File, aclarado: File }
+let progressData = null;
+let isProcessing = false;
+let shouldStop = false;
+let compositionBlobs = {}; // filename -> blob URL del resultado
+
+modeClusteringBtn.addEventListener('click', () => setMode('clustering'));
+modeCompositionBtn.addEventListener('click', () => setMode('composition'));
+
+async function setMode(mode) {
+    if (mode === 'clustering') {
+        modeClusteringBtn.classList.add('active');
+        modeCompositionBtn.classList.remove('active');
+        controlsSection.classList.remove('hidden');
+        statsPanelSection.classList.remove('hidden');
+        darkPanelSection.classList.remove('hidden');
+        loadingSectionEl.classList.remove('hidden');
+        productsGridSection.classList.remove('hidden');
+        compositionSection.classList.add('hidden');
+    } else {
+        modeCompositionBtn.classList.add('active');
+        modeClusteringBtn.classList.remove('active');
+        controlsSection.classList.add('hidden');
+        statsPanelSection.classList.add('hidden');
+        darkPanelSection.classList.add('hidden');
+        productsGridSection.classList.add('hidden');
+        loadingSectionEl.classList.add('hidden');
+        compositionSection.classList.remove('hidden');
+        // Auto-restaurar las rutas guardadas si existen
+        await restoreFolderHandles();
+        refreshProcessButtons();
+    }
+}
+
+regFolderText.addEventListener('click', async () => {
+    if (!window.showDirectoryPicker) {
+        regFolderStatus.textContent = '❌ Navegador no soporta selección de carpetas';
+        regFolderStatus.style.color = '#ff6b6b';
+        alert('Tu navegador no soporta selección de carpetas nativa (File System Access API). Usa Chrome, Edge o derivados de Chromium recientes.');
+        return;
+    }
+    try {
+        regFolderHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        regFolderStatus.textContent = regFolderHandle.name;
+        regFolderStatus.classList.add('connected');
+        regFolderStatus.style.color = '';
+        await saveFolderHandle('reg', regFolderHandle);
+        // Cargar progreso existente si hay
+        await loadProgressFromFolder();
+        refreshProcessButtons();
+        renderGallery();
+    } catch (err) {
+        if (err.name === 'AbortError') return;
+        regFolderStatus.textContent = '❌ ' + (err.message || err.name || 'Error desconocido');
+        regFolderStatus.style.color = '#ff6b6b';
+        console.error('Error seleccionando carpeta de registro:', err);
+    }
+});
+
+outFolderText.addEventListener('click', async () => {
+    if (!window.showDirectoryPicker) {
+        outFolderStatus.textContent = '❌ Navegador no soporta selección de carpetas';
+        outFolderStatus.style.color = '#ff6b6b';
+        alert('Tu navegador no soporta selección de carpetas nativa (File System Access API). Usa Chrome, Edge o derivados de Chromium recientes.');
+        return;
+    }
+    try {
+        outFolderHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        outFolderStatus.textContent = outFolderHandle.name;
+        outFolderStatus.classList.add('connected');
+        outFolderStatus.style.color = '';
+        await saveFolderHandle('out', outFolderHandle);
+        refreshProcessButtons();
+    } catch (err) {
+        if (err.name === 'AbortError') return;
+        outFolderStatus.textContent = '❌ ' + (err.message || err.name || 'Error desconocido');
+        outFolderStatus.style.color = '#ff6b6b';
+        console.error('Error seleccionando carpeta de salida:', err);
+    }
+});
+
+bgFolderText.addEventListener('click', async () => {
+    if (!window.showDirectoryPicker) {
+        bgFolderStatus.textContent = '❌ Navegador no soporta selección de carpetas';
+        bgFolderStatus.style.color = '#ff6b6b';
+        alert('Tu navegador no soporta selección de carpetas nativa (File System Access API). Usa Chrome, Edge o derivados de Chromium recientes.');
+        return;
+    }
+    try {
+        bgFolderHandle = await window.showDirectoryPicker({ mode: 'read' });
+        bgFolderStatus.textContent = bgFolderHandle.name + ' (escaneando...)';
+        bgFolderStatus.classList.add('connected');
+        bgFolderStatus.style.color = '';
+        await saveFolderHandle('bg', bgFolderHandle);
+        // Mostrar spinner mientras escanea
+        const scanStart = performance.now();
+        await scanBackgroundsFolder();
+        const elapsed = ((performance.now() - scanStart) / 1000).toFixed(2);
+        const count = Object.keys(bgFileCache).length;
+        bgFolderStatus.textContent = count > 0
+            ? `${bgFolderHandle.name} ✓ (${count} SKUs, ${elapsed}s)`
+            : `${bgFolderHandle.name} ⚠ sin fondos`;
+        bgFolderStatus.style.color = count > 0 ? '#00ff88' : '#ffaa00';
+        refreshProcessButtons();
+    } catch (err) {
+        if (err.name === 'AbortError') return;
+        bgFolderStatus.textContent = '❌ ' + (err.message || err.name || 'Error desconocido');
+        bgFolderStatus.style.color = '#ff6b6b';
+        console.error('Error seleccionando carpeta de fondos:', err);
+    }
+});
+
+// Auto-restaurar las rutas guardadas al iniciar
+async function restoreFolderHandles() {
+    const keys = [
+        { name: 'reg', statusEl: regFolderStatus, setter: h => { regFolderHandle = h; } },
+        { name: 'bg', statusEl: bgFolderStatus, setter: h => { bgFolderHandle = h; } },
+        { name: 'out', statusEl: outFolderStatus, setter: h => { outFolderHandle = h; } }
+    ];
+    for (const k of keys) {
+        const h = await verifyAndRestoreHandle(k.name);
+        if (h) {
+            k.setter(h);
+            k.statusEl.textContent = h.name + ' ✓';
+            k.statusEl.classList.add('connected');
+        }
+    }
+    // Cargar progreso y galería si tenemos reg folder
+    if (regFolderHandle) {
+        await loadProgressFromFolder();
+        renderGallery();
+    }
+    // Escanear fondos si tenemos bg folder
+    if (bgFolderHandle) {
+        await scanBackgroundsFolder();
+        bgFolderStatus.textContent = `${bgFolderHandle.name} (${Object.keys(bgFileCache).length} SKUs)`;
+    }
+    refreshProcessButtons();
+}
+
+async function scanBackgroundsFolder() {
+    bgFileCache = {};
+    let scanned = 0;
+    let errors = 0;
+    try {
+        for await (const entry of bgFolderHandle.values()) {
+            if (entry.kind === 'directory') {
+                const sku = entry.name;
+                const skuDir = entry;
+                const bgs = {};
+                try {
+                    for await (const f of skuDir.values()) {
+                        if (f.kind === 'file') {
+                            const name = f.name.toLowerCase();
+                            if (name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp')) {
+                                if (name.includes('oscurecido')) {
+                                    bgs.oscurecido = f;
+                                } else if (name.includes('aclarado')) {
+                                    bgs.aclarado = f;
+                                } else if (name.includes('vivo') && !name.includes('oscurecido')) {
+                                    bgs.vivo = f;
+                                }
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.warn(`No se pudo leer ${sku}:`, err);
+                    errors++;
+                }
+                // Priorizar oscurecido, si no existe usar vivo, luego aclarado
+                bgs.selected = bgs.oscurecido || bgs.vivo || bgs.aclarado || null;
+                if (bgs.selected) {
+                    bgFileCache[sku] = bgs;
+                }
+                scanned++;
+            }
+        }
+        console.log(`Fondos escaneados: ${Object.keys(bgFileCache).length} SKUs (de ${scanned} carpetas, ${errors} errores)`);
+    } catch (err) {
+        console.error('Error escaneando fondos:', err);
+    }
+}
+
+btnCheckComfyUI.addEventListener('click', async () => {
+    const url = comfyUrlInput.value.trim();
+    comfyStatus.textContent = 'Verificando...';
+    comfyStatus.className = 'comfy-status';
+    try {
+        const res = await fetch(`${url}/system_stats`, { mode: 'cors' });
+        if (res.ok) {
+            const data = await res.json();
+            comfyStatus.textContent = `🟢 Conectado (ComfyUI v${data.comfyui_version || '?'})`;
+            comfyStatus.className = 'comfy-status online';
+        } else {
+            comfyStatus.textContent = `🔴 Error HTTP: ${res.status}`;
+            comfyStatus.className = 'comfy-status offline';
+        }
+    } catch (err) {
+        // Error típico: CORS bloqueado
+        let msg = '🔴 No accesible';
+        if (err.message && err.message.includes('Failed to fetch')) {
+            msg = '🔴 Error CORS: habilita --enable-cors-header en ComfyUI (ver instrucciones)';
+        } else if (err.message) {
+            msg = `🔴 ${err.message}`;
+        }
+        comfyStatus.textContent = msg;
+        comfyStatus.className = 'comfy-status offline';
+        console.error('Error ComfyUI:', err);
+    }
+});
+
+btnProcessNext.addEventListener('click', () => processNext());
+btnProcessAll.addEventListener('click', () => processAll());
+btnStopProcess.addEventListener('click', () => { shouldStop = true; });
+
+async function loadProgressFromFolder() {
+    if (!regFolderHandle) return;
+    try {
+        const fileHandle = await regFolderHandle.getFileHandle('progreso.json').catch(() => null);
+        if (fileHandle) {
+            const file = await fileHandle.getFile();
+            const text = await file.text();
+            progressData = JSON.parse(text);
+            console.log('Progreso cargado:', progressData);
+        } else {
+            progressData = createEmptyProgress();
+        }
+    } catch (err) {
+        console.warn('Error cargando progreso:', err);
+        progressData = createEmptyProgress();
+    }
+}
+
+function createEmptyProgress() {
+    return {
+        version: '1.0',
+        createdAt: new Date().toISOString(),
+        lastUpdated: new Date().toISOString(),
+        currentIndex: 0,
+        totalImages: 0,
+        comfyUrl: comfyUrlInput.value,
+        skus: {}
+    };
+}
+
+async function saveProgressToFolder() {
+    if (!regFolderHandle || !progressData) return;
+    try {
+        const fileHandle = await regFolderHandle.getFileHandle('progreso.json', { create: true });
+        const writable = await fileHandle.createWritable();
+        progressData.lastUpdated = new Date().toISOString();
+        await writable.write(JSON.stringify(progressData, null, 2));
+        await writable.close();
+    } catch (err) {
+        console.error('Error guardando progreso:', err);
+    }
+}
+
+function buildTasksFromSkus() {
+    const tasks = [];
+    const db = loadSkuColorsDB();
+    for (const product of allProductData) {
+        if (product.images.length === 0) continue;
+        const skuKey = product.name;
+        if (!progressData.skus[skuKey]) {
+            progressData.skus[skuKey] = {
+                status: 'pending',
+                vividColor: product.vividColor,
+                darkenedColor: darkenColor(product.vividColor, parseInt(darkenSlider.value)),
+                imageCount: product.images.length,
+                completedCount: 0,
+                images: {}
+            };
+        } else {
+            progressData.skus[skuKey].vividColor = product.vividColor;
+            progressData.skus[skuKey].darkenedColor = darkenColor(product.vividColor, parseInt(darkenSlider.value));
+        }
+        // Buscar el archivo de fondo para este SKU
+        const bgEntry = bgFileCache[skuKey];
+        const bgFile = bgEntry ? bgEntry.selected : null;
+        for (const img of product.images) {
+            const status = progressData.skus[skuKey].images[img.filename]?.status;
+            tasks.push({
+                sku: skuKey,
+                filename: img.filename,
+                file: img.file,
+                color: progressData.skus[skuKey].darkenedColor,
+                bgFile: bgFile,
+                status: status || 'pending'
+            });
+        }
+    }
+    progressData.totalImages = tasks.length;
+    return tasks;
+}
+
+function refreshProcessButtons() {
+    const hasFolders = regFolderHandle && outFolderHandle && bgFolderHandle;
+    const hasProducts = allProductData.length > 0;
+    btnProcessNext.disabled = !(hasFolders && hasProducts && !isProcessing);
+    btnProcessAll.disabled = !(hasFolders && hasProducts && !isProcessing);
+}
+
+async function processNext() {
+    await processOne();
+    refreshProcessButtons();
+}
+
+async function processAll() {
+    isProcessing = true;
+    shouldStop = false;
+    btnStopProcess.classList.remove('hidden');
+    refreshProcessButtons();
+    while (!shouldStop) {
+        const advanced = await processOne();
+        if (!advanced) break;
+    }
+    isProcessing = false;
+    btnStopProcess.classList.add('hidden');
+    refreshProcessButtons();
+}
+
+async function processOne() {
+    const tasks = buildTasksFromSkus();
+    progressPanel.classList.remove('hidden');
+    // Encontrar la siguiente tarea pendiente o con error
+    const idx = tasks.findIndex(t => t.status !== 'completed' && t.status !== 'skipped');
+    if (idx === -1) {
+        progressCurrentSku.textContent = '? Todas las im�genes procesadas';
+        progressCurrentImage.textContent = '';
+        return false;
+    }
+    const task = tasks[idx];
+    progressData.currentIndex = idx;
+    updateProgressUI(tasks, idx, task);
+
+    // Marcar como procesando
+    progressData.skus[task.sku].images[task.filename] = {
+        status: 'processing',
+        startedAt: new Date().toISOString()
+    };
+    await saveProgressToFolder();
+    renderGallery();
+
+    try {
+        const comfyBase = comfyUrlInput.value.trim();
+        if (!task.bgFile) {
+            throw new Error(`No hay fondo asignado para SKU ${task.sku}. Selecciona la carpeta de fondos.`);
+        }
+        // 0. Cargar template de workflow si no está
+        if (!comfyWorkflowTemplate) {
+            progressCurrentImage.textContent = 'Cargando workflow...';
+            await loadComfyWorkflow();
+        }
+        // 1. Subir imagen del producto
+        const productFilename = await uploadImageToComfyUI(task.file, comfyBase);
+        // 2. Subir el archivo de fondo (de la carpeta colores-vivos)
+        const bgFilename = await uploadImageToComfyUI(task.bgFile, comfyBase);
+        // 3. Construir y enviar workflow (usando el template cargado del JSON)
+        const wfResponse = await fetch(`${comfyBase}/prompt`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                prompt: buildWorkflow(productFilename, bgFilename, task.sku)
+            })
+        });
+        if (!wfResponse.ok) throw new Error(`ComfyUI error: ${wfResponse.status}`);
+        const wfData = await wfResponse.json();
+        const promptId = wfData.prompt_id;
+        // 4. Polling
+        const resultFilename = await waitForResult(promptId, comfyBase);
+        // 5. Descargar resultado
+        const resultBlob = await downloadResult(resultFilename, 'output', comfyBase);
+        // 6. Guardar en carpeta de salida
+        const outPath = await saveResultToOutput(task.sku, task.filename, resultBlob);
+        // OK
+        progressData.skus[task.sku].images[task.filename] = {
+            status: 'completed',
+            startedAt: progressData.skus[task.sku].images[task.filename].startedAt,
+            completedAt: new Date().toISOString(),
+            promptId: promptId,
+            outputPath: outPath,
+            resultFilename: resultFilename,
+            error: null
+        };
+        // Guardar blob URL para la galer�a
+        compositionBlobs[`${task.sku}/${task.filename}`] = URL.createObjectURL(resultBlob);
+    } catch (err) {
+        console.error('Error procesando:', err);
+        progressData.skus[task.sku].images[task.filename] = {
+            status: 'error',
+            error: err.message || String(err),
+            completedAt: new Date().toISOString()
+        };
+    }
+    await saveProgressToFolder();
+    renderGallery();
+    updateProgressUI(tasks, idx + 1, null);
+    return true;
+}
+
+function updateProgressUI(tasks, currentIdx, currentTask) {
+    const total = tasks.length;
+    const done = tasks.filter(t => t.status === 'completed').length;
+    const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+    progressBarFill.style.width = pct + '%';
+    progressText.textContent = `${done}/${total} (${pct}%)`;
+    if (currentTask) {
+        progressCurrentSku.textContent = `SKU: ${currentTask.sku} (${currentIdx + 1}/${total})`;
+        progressCurrentImage.textContent = `Imagen: ${currentTask.filename}`;
+    } else if (currentIdx >= total) {
+        progressCurrentSku.textContent = '? Procesamiento completo';
+        progressCurrentImage.textContent = '';
+    }
+}
+
+async function toUploadFile(fileLike) {
+    if (!fileLike) {
+        throw new Error('Archivo inválido para subir: valor vacío');
+    }
+
+    if (fileLike instanceof File) {
+        return fileLike;
+    }
+
+    if (fileLike instanceof Blob) {
+        return new File([fileLike], 'upload.png', { type: fileLike.type || 'image/png' });
+    }
+
+    if (typeof fileLike.getFile === 'function') {
+        return await fileLike.getFile();
+    }
+
+    throw new Error('Archivo inválido para subir: se esperaba File, Blob o FileSystemFileHandle');
+}
+
+async function uploadImageToComfyUI(file, baseUrl) {
+    const uploadFile = await toUploadFile(file);
+    const form = new FormData();
+    form.append('image', uploadFile, uploadFile.name || 'upload.png');
+    form.append('type', 'input');
+    form.append('overwrite', 'true');
+    const res = await fetch(`${baseUrl}/upload/image`, { method: 'POST', body: form });
+    if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new Error(`Upload failed: ${res.status}${detail ? ` | ${detail}` : ''}`);
+    }
+    const data = await res.json();
+    return data.name; // filename en el servidor de ComfyUI
+}
+
+function buildWorkflow(productFilename, bgFilename, skuPrefix = '') {
+    // Clonar el template para no mutarlo
+    const wf = JSON.parse(JSON.stringify(comfyWorkflowTemplate));
+
+    // Reemplazar las imágenes en nodos LoadImage
+    // Estrategia: el primer LoadImage = producto, el segundo = fondo
+    const loadImageNodes = [];
+    for (const nodeId in wf) {
+        const node = wf[nodeId];
+        if (node.class_type === 'LoadImage' || (node.class_type && node.class_type.includes('LoadImage'))) {
+            loadImageNodes.push(nodeId);
+        }
+    }
+    if (loadImageNodes.length >= 2) {
+        wf[loadImageNodes[0]].inputs.image = productFilename;
+        wf[loadImageNodes[1]].inputs.image = bgFilename;
+    } else if (loadImageNodes.length === 1) {
+        wf[loadImageNodes[0]].inputs.image = productFilename;
+    }
+
+    // Reemplazar filename_prefix en nodos SaveImage
+    const ts = Date.now();
+    const prefix = `Prod_${skuPrefix}_${ts}`;
+    for (const nodeId in wf) {
+        const node = wf[nodeId];
+        if (node.class_type === 'SaveImage' || (node.class_type && node.class_type.includes('SaveImage'))) {
+            node.inputs.filename_prefix = prefix;
+        }
+    }
+
+    // Reemplazar noise_seed en RandomNoise (para variar resultados)
+    for (const nodeId in wf) {
+        const node = wf[nodeId];
+        if (node.class_type === 'RandomNoise') {
+            node.inputs.noise_seed = Math.floor(Math.random() * 1e15);
+        }
+    }
+
+    return wf;
+}
+
+async function waitForResult(promptId, baseUrl) {
+    const start = Date.now();
+    const timeout = 300000; // 5 min
+    while (Date.now() - start < timeout) {
+        const res = await fetch(`${baseUrl}/history/${promptId}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data[promptId]) {
+                const outputs = data[promptId].outputs;
+                if (outputs) {
+                    for (const nodeId in outputs) {
+                        const images = outputs[nodeId].images;
+                        if (images && images.length > 0) {
+                            return images[0].filename;
+                        }
+                    }
+                }
+            }
+        }
+        await new Promise(r => setTimeout(r, 1500));
+    }
+    throw new Error('Timeout esperando resultado de ComfyUI');
+}
+
+async function downloadResult(filename, type, baseUrl) {
+    const res = await fetch(`${baseUrl}/view?filename=${encodeURIComponent(filename)}&type=${type}`);
+    if (!res.ok) throw new Error(`Download failed: ${res.status}`);
+    return await res.blob();
+}
+
+async function saveResultToOutput(sku, filename, blob) {
+    if (!outFolderHandle) throw new Error('No hay carpeta de salida');
+    const skuFolder = await outFolderHandle.getDirectoryHandle(sku, { create: true });
+    const ext = filename.match(/\.[^.]+$/)?.[0] || '.png';
+    const baseName = filename.replace(/\.[^.]+$/, '');
+    const outFilename = `${baseName}_fondo${ext}`;
+    const fileHandle = await skuFolder.getFileHandle(outFilename, { create: true });
+    const writable = await fileHandle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return `${sku}/${outFilename}`;
+}
+
+function renderGallery() {
+    if (!progressData) {
+        compositionGallery.innerHTML = '<p class="empty-gallery">Cargando...</p>';
+        return;
+    }
+    const tasks = buildTasksFromSkus();
+    if (tasks.length === 0) {
+        compositionGallery.innerHTML = '<p class="empty-gallery">No hay im�genes para mostrar. Procesa primero el modo Clustering.</p>';
+        return;
+    }
+    compositionGallery.innerHTML = '';
+    for (const task of tasks) {
+        const taskProgress = progressData?.skus?.[task.sku]?.images?.[task.filename] || null;
+        const rawError = taskProgress && taskProgress.status === 'error' ? (taskProgress.error || 'Error desconocido') : '';
+        const safeError = rawError
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        const key = `${task.sku}/${task.filename}`;
+        const resultUrl = compositionBlobs[key];
+        const item = document.createElement('div');
+        item.className = 'gallery-item';
+        item.innerHTML = `
+            <div class="gallery-pair">
+                <div class="gallery-half">
+                    <span class="gallery-half-label">Antes</span>
+                    <img src="${URL.createObjectURL(task.file)}" alt="${task.filename}">
+                </div>
+                <div class="gallery-half">
+                    <span class="gallery-half-label">Despu�s</span>
+                    ${resultUrl ? `<img src="${resultUrl}" alt="resultado">` : '<span style="color:#666;font-size:0.7rem">Sin resultado</span>'}
+                </div>
+            </div>
+            <div class="gallery-info">
+                <div class="gallery-sku">${task.sku}</div>
+                <div class="gallery-filename" title="${task.filename}">${task.filename}</div>
+                <span class="gallery-status ${task.status}">${task.status === 'completed' ? 'OK Completado' : task.status === 'processing' ? 'Procesando' : task.status === 'error' ? 'Error' : task.status === 'skipped' ? 'Saltado' : 'Pendiente'}</span>
+                ${safeError ? `<div class="gallery-error" title="${safeError}" style="margin-top:6px;font-size:0.72rem;color:#ff8f8f;line-height:1.2">${safeError}</div>` : ''}
+            </div>
+        `;
+        compositionGallery.appendChild(item);
+    }
+}

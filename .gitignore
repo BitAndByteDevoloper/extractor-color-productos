@@ -1,8 +1,13 @@
 imagenes-prueba/
 colores-vivos/
+imagenes-salida-prueba/
 node_modules/
+__pycache__/
 .DS_Store
 Thumbs.db
 *.log
 .vscode/
 .idea/
+deteccion-placeholder/
+test_upload.py
+test_comfy.py

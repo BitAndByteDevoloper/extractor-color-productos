@@ -4,12 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Extractor de Color Dominante - Productos</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=2">
 </head>
 <body>
     <header>
         <h1>Extractor de Color Dominante</h1>
         <p class="subtitle">Análisis de color de productos con fondo oscuro</p>
+        <div class="mode-toggle">
+            <button id="modeClustering" class="mode-btn active">🎨 Modo Clustering</button>
+            <button id="modeComposition" class="mode-btn">🖼️ Modo Composición</button>
+        </div>
     </header>
 
     <section class="controls">
@@ -46,6 +50,47 @@
         </div>
     </section>
 
+    <section id="statsPanel" class="stats-panel hidden">
+        <h2>Resumen de procesamiento</h2>
+        <div class="stats-grid">
+            <div class="stat-item">
+                <span class="stat-icon">📁</span>
+                <div class="stat-content">
+                    <span class="stat-label">Carpetas leídas</span>
+                    <span id="statFolders" class="stat-value">0</span>
+                </div>
+            </div>
+            <div class="stat-item">
+                <span class="stat-icon">🖼️</span>
+                <div class="stat-content">
+                    <span class="stat-label">Imágenes encontradas</span>
+                    <span id="statTotal" class="stat-value">0</span>
+                </div>
+            </div>
+            <div class="stat-item stat-item-warn">
+                <span class="stat-icon">⚠️</span>
+                <div class="stat-content">
+                    <span class="stat-label">Placeholders omitidos</span>
+                    <span id="statPlaceholders" class="stat-value">0</span>
+                </div>
+            </div>
+            <div class="stat-item stat-item-skip">
+                <span class="stat-icon">🚫</span>
+                <div class="stat-content">
+                    <span class="stat-label">Sin fondo blanco (omitidas)</span>
+                    <span id="statNoBg" class="stat-value">0</span>
+                </div>
+            </div>
+            <div class="stat-item stat-item-success">
+                <span class="stat-icon">✅</span>
+                <div class="stat-content">
+                    <span class="stat-label">Imágenes válidas</span>
+                    <span id="statValid" class="stat-value">0</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <section id="darkDetectionPanel" class="dark-panel hidden">
         <div class="dark-panel-header">
             <h2>Tonos muy oscuros detectados</h2>
@@ -62,6 +107,70 @@
     </section>
 
     <section id="productsGrid" class="products-grid"></section>
+
+    <!-- MODO COMPOSICIÓN -->
+    <section id="compositionSection" class="composition-section hidden">
+        <h2>🖼️ Modo Composición - Colocar producto en fondo</h2>
+        <p class="section-info">Toma cada imagen de producto y le aplica el fondo oscuro del cluster de su SKU usando el workflow de ComfyUI.</p>
+
+        <div class="composition-config">
+            <div class="config-row">
+                <div class="config-item">
+                    <label class="btn-pick-folder">
+                        <span id="regFolderText">📁 Elegir carpeta de registro</span>
+                    </label>
+                    <span id="regFolderStatus" class="config-status">No seleccionada</span>
+                </div>
+                <div class="config-item">
+                    <label class="btn-pick-folder">
+                        <span id="bgFolderText">🎨 Elegir carpeta de fondos (colores-vivos)</span>
+                    </label>
+                    <span id="bgFolderStatus" class="config-status">No seleccionada</span>
+                </div>
+                <div class="config-item">
+                    <label class="btn-pick-folder">
+                        <span id="outFolderText">📂 Elegir carpeta de salida</span>
+                    </label>
+                    <span id="outFolderStatus" class="config-status">No seleccionada</span>
+                </div>
+            </div>
+            <div class="config-row">
+                <div class="config-item">
+                    <label for="comfyUrl">URL de ComfyUI:</label>
+                    <input type="text" id="comfyUrl" value="/comfy-proxy" class="text-input">
+                </div>
+                <button id="btnCheckComfyUI" class="btn-check-comfy">🔌 Verificar conexión</button>
+                <span id="comfyStatus" class="comfy-status">Sin verificar</span>
+            </div>
+            <p class="config-help">Por defecto usa el proxy integrado (<code>/comfy-proxy</code>) que evita problemas de CORS. Si ComfyUI corre en otro puerto, edita <code>server.py</code> y cambia <code>COMFY_PORT</code>.</p>
+            <div class="config-row">
+                <button id="btnProcessNext" class="btn-process" disabled>▶ Procesar siguiente</button>
+                <button id="btnProcessAll" class="btn-process-all" disabled>⏩ Procesar todos</button>
+                <button id="btnStopProcess" class="btn-stop hidden">⏹ Detener</button>
+            </div>
+        </div>
+
+        <div id="progressPanel" class="progress-panel hidden">
+            <h3>Progreso</h3>
+            <div class="progress-bar-container">
+                <div class="progress-bar">
+                    <div id="progressBarFill" class="progress-bar-fill"></div>
+                </div>
+                <span id="progressText" class="progress-text">0/0 (0%)</span>
+            </div>
+            <div class="progress-detail">
+                <span id="progressCurrentSku" class="progress-current"></span>
+                <span id="progressCurrentImage" class="progress-image"></span>
+            </div>
+        </div>
+
+        <div id="gallerySection" class="gallery-section">
+            <h3>Galería antes/después</h3>
+            <div id="compositionGallery" class="composition-gallery">
+                <p class="empty-gallery">No hay imágenes procesadas aún.</p>
+            </div>
+        </div>
+    </section>
 
     <div id="modalOverlay" class="modal-overlay hidden">
         <div class="modal-content">
@@ -105,6 +214,6 @@
 
     <canvas id="hiddenCanvas" style="display:none;"></canvas>
 
-    <script src="script.js"></script>
+    <script src="script.js?v=2"></script>
 </body>
 </html>

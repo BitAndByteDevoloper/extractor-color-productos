@@ -17,6 +17,36 @@ header {
     margin-bottom: 30px;
 }
 
+.mode-toggle {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.mode-btn {
+    background: #0f3460;
+    color: #aaa;
+    border: 1px solid #0f3460;
+    padding: 10px 20px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+    transition: all 0.3s;
+}
+
+.mode-btn:hover {
+    background: #1a4a7a;
+    color: #eee;
+}
+
+.mode-btn.active {
+    background: #0a4a2a;
+    color: #00ff88;
+    border-color: #00ff88;
+}
+
 header h1 {
     font-size: 2rem;
     color: #00d4ff;
@@ -257,6 +287,91 @@ header h1 {
     color: #ffaa00;
     margin-top: 4px;
     font-style: italic;
+}
+
+.stats-panel {
+    background: #16213e;
+    border: 1px solid #0f3460;
+    border-radius: 12px;
+    padding: 20px 25px;
+    margin-bottom: 30px;
+}
+
+.stats-panel h2 {
+    font-size: 1.2rem;
+    color: #00d4ff;
+    margin-bottom: 15px;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 12px;
+}
+
+.stat-item {
+    background: #0a0a1a;
+    border: 1px solid #0f3460;
+    border-radius: 8px;
+    padding: 12px 15px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: transform 0.15s;
+}
+
+.stat-item:hover {
+    transform: translateY(-2px);
+}
+
+.stat-icon {
+    font-size: 1.5rem;
+    flex-shrink: 0;
+}
+
+.stat-content {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.stat-label {
+    font-size: 0.7rem;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.stat-value {
+    font-size: 1.4rem;
+    color: #00d4ff;
+    font-weight: 700;
+    font-family: 'Courier New', monospace;
+}
+
+.stat-item-warn {
+    border-color: #ffaa0044;
+}
+
+.stat-item-warn .stat-value {
+    color: #ffaa00;
+}
+
+.stat-item-skip {
+    border-color: #ff6b6b44;
+}
+
+.stat-item-skip .stat-value {
+    color: #ff6b6b;
+}
+
+.stat-item-success {
+    border-color: #00ff8844;
+}
+
+.stat-item-success .stat-value {
+    color: #00ff88;
 }
 
 .dark-panel {
@@ -644,4 +759,368 @@ header h1 {
     .modal-bg-row {
         flex-direction: column;
     }
+}
+
+/* =====================================================
+   MODO COMPOSICIÓN
+   ===================================================== */
+.composition-section {
+    background: #16213e;
+    border: 1px solid #0f3460;
+    border-radius: 12px;
+    padding: 25px 30px;
+    margin-bottom: 30px;
+}
+
+.composition-section h2 {
+    color: #00ff88;
+    margin-bottom: 8px;
+}
+
+.section-info {
+    color: #888;
+    font-size: 0.9rem;
+    margin-bottom: 20px;
+}
+
+.composition-config {
+    background: #0a0a1a;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.config-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 15px;
+    margin-bottom: 15px;
+    align-items: center;
+}
+
+.config-row:last-child {
+    margin-bottom: 0;
+}
+
+.config-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.btn-pick-folder {
+    background: #0f3460;
+    color: #00d4ff;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.85rem;
+    border: 1px solid #00d4ff33;
+    transition: background 0.2s;
+}
+
+.btn-pick-folder:hover {
+    background: #1a4a7a;
+}
+
+.config-status {
+    color: #888;
+    font-size: 0.8rem;
+}
+
+.config-status.connected {
+    color: #00ff88;
+}
+
+.text-input {
+    background: #0a0a1a;
+    border: 1px solid #0f3460;
+    color: #eee;
+    padding: 6px 10px;
+    border-radius: 5px;
+    font-size: 0.85rem;
+    font-family: 'Courier New', monospace;
+    min-width: 200px;
+}
+
+.btn-check-comfy {
+    background: #0f3460;
+    color: #00d4ff;
+    border: 1px solid #00d4ff33;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.btn-check-comfy:hover {
+    background: #1a4a7a;
+}
+
+.comfy-status {
+    font-size: 0.8rem;
+    color: #888;
+}
+
+.comfy-status.online {
+    color: #00ff88;
+}
+
+.comfy-status.offline {
+    color: #ff6b6b;
+}
+
+.config-help {
+    color: #888;
+    font-size: 0.75rem;
+    margin-top: 5px;
+    font-style: italic;
+}
+
+.config-help code {
+    background: #0a0a1a;
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: #00d4ff;
+    font-family: 'Courier New', monospace;
+}
+
+.btn-process,
+.btn-process-all {
+    background: #0a4a2a;
+    color: #00ff88;
+    border: 1px solid #00ff8833;
+    padding: 10px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.85rem;
+    transition: background 0.2s;
+}
+
+.btn-process:hover:not(:disabled),
+.btn-process-all:hover:not(:disabled) {
+    background: #0a6a3a;
+}
+
+.btn-process:disabled,
+.btn-process-all:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.btn-stop {
+    background: #4a0a0a;
+    color: #ff6b6b;
+    border: 1px solid #ff6b6b33;
+    padding: 10px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.btn-stop:hover {
+    background: #6a1515;
+}
+
+.progress-panel {
+    background: #0a0a1a;
+    border-radius: 10px;
+    padding: 15px 20px;
+    margin-bottom: 20px;
+}
+
+.progress-panel h3 {
+    color: #aaa;
+    font-size: 0.9rem;
+    margin-bottom: 10px;
+}
+
+.progress-bar-container {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 8px;
+}
+
+.progress-bar {
+    flex: 1;
+    height: 12px;
+    background: #16213e;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #0f3460;
+}
+
+.progress-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #00d4ff, #00ff88);
+    width: 0%;
+    transition: width 0.3s;
+}
+
+.progress-text {
+    color: #00d4ff;
+    font-weight: 700;
+    font-family: 'Courier New', monospace;
+    font-size: 0.9rem;
+    min-width: 90px;
+    text-align: right;
+}
+
+.progress-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.75rem;
+    color: #888;
+}
+
+.progress-current {
+    color: #00d4ff;
+    font-weight: 600;
+}
+
+.progress-image {
+    font-family: 'Courier New', monospace;
+    color: #aaa;
+}
+
+.gallery-section {
+    background: #0a0a1a;
+    border-radius: 10px;
+    padding: 20px;
+}
+
+.gallery-section h3 {
+    color: #00d4ff;
+    font-size: 1rem;
+    margin-bottom: 15px;
+}
+
+.composition-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 15px;
+}
+
+.empty-gallery {
+    color: #888;
+    text-align: center;
+    padding: 30px;
+    font-size: 0.9rem;
+    grid-column: 1 / -1;
+}
+
+.gallery-item {
+    background: #16213e;
+    border: 1px solid #0f3460;
+    border-radius: 10px;
+    overflow: hidden;
+    transition: transform 0.2s;
+}
+
+.gallery-item:hover {
+    transform: translateY(-3px);
+}
+
+.gallery-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    height: 140px;
+}
+
+.gallery-half {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a1a;
+    border-right: 1px solid #0f3460;
+    overflow: hidden;
+    position: relative;
+}
+
+.gallery-half:last-child {
+    border-right: none;
+}
+
+.gallery-half-label {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    background: rgba(0,0,0,0.7);
+    color: #00d4ff;
+    font-size: 0.6rem;
+    padding: 2px 5px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    font-weight: 700;
+}
+
+.gallery-half img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.gallery-info {
+    padding: 10px 12px;
+}
+
+.gallery-sku {
+    font-size: 0.8rem;
+    color: #00d4ff;
+    font-weight: 600;
+    margin-bottom: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gallery-filename {
+    font-size: 0.7rem;
+    color: #888;
+    font-family: 'Courier New', monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 6px;
+}
+
+.gallery-status {
+    display: inline-block;
+    font-size: 0.7rem;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 600;
+}
+
+.gallery-status.completed {
+    background: #0a4a2a;
+    color: #00ff88;
+}
+
+.gallery-status.processing {
+    background: #4a3a0a;
+    color: #ffaa00;
+}
+
+.gallery-status.pending {
+    background: #1a1a2e;
+    color: #888;
+}
+
+.gallery-status.error {
+    background: #4a0a0a;
+    color: #ff6b6b;
+}
+
+.gallery-status.skipped {
+    background: #0a2a4a;
+    color: #00d4ff;
 }
